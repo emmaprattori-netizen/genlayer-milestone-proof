@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MilestoneProof — grant milestones, judged on-chain</title>
+<meta name="description" content="Submit a grant milestone and public evidence. GenLayer validators read the evidence and reach consensus on whether it was delivered.">
+<style>
+  :root { color-scheme: dark; --bg:#0b0e14; --card:#141a26; --line:#26314a; --text:#e8edf7; --muted:#9aa7c2; --accent:#7c5cff; --ok:#2fbf71; --warn:#f5a623; --bad:#e5534b; --grey:#8b98b8; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: radial-gradient(900px 500px at 80% -10%, #2a1e5c 0%, var(--bg) 55%); color:var(--text); }
+  main { max-width: 880px; margin: 0 auto; padding: 48px 20px 72px; }
+  h1 { font-size: clamp(32px, 6vw, 52px); margin: 0 0 12px; letter-spacing: -0.02em; }
+  h1 .grad { background: linear-gradient(90deg,#7c5cff,#2fbf71); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .lede { color: var(--muted); font-size: 18px; line-height: 1.55; max-width: 680px; }
+  .steps { display:grid; grid-template-columns: repeat(auto-fit,minmax(220px,1fr)); gap:14px; margin:32px 0; }
+  .step, .card { background: var(--card); border:1px solid var(--line); border-radius:16px; padding:20px; }
+  .step b { color: var(--accent); }
+  .step p, .card p { color: var(--muted); line-height:1.55; margin:8px 0 0; }
+  h2 { margin: 40px 0 14px; font-size: 24px; }
+  label { display:block; font-size:13px; color:var(--muted); margin:14px 0 6px; text-transform:uppercase; letter-spacing:.06em; }
+  input, textarea { width:100%; background:#0d1220; color:var(--text); border:1px solid var(--line); border-radius:10px; padding:12px 14px; font: inherit; }
+  textarea { min-height: 84px; resize: vertical; }
+  button { margin-top:18px; background: var(--accent); color:white; border:0; border-radius:10px; padding:12px 20px; font: inherit; font-weight:600; cursor:pointer; }
+  button.secondary { background: transparent; border:1px solid var(--line); color: var(--text); }
+  code, pre { background:#0d1220; border:1px solid var(--line); border-radius:10px; }
+  code { padding: 2px 6px; font-size: 13px; word-break: break-all; }
+  pre { padding:14px; overflow:auto; font-size:13px; line-height:1.5; white-space:pre-wrap; word-break:break-word; }
+  .verdict { display:inline-block; padding:4px 12px; border-radius:999px; font-weight:700; font-size:13px; text-transform:uppercase; letter-spacing:.05em; }
+  .delivered { background: rgba(47,191,113,.16); color: var(--ok); }
+  .partial { background: rgba(245,166,35,.16); color: var(--warn); }
+  .not_delivered { background: rgba(229,83,75,.16); color: var(--bad); }
+  .inconclusive { background: rgba(139,152,184,.16); color: var(--grey); }
+  .meta { color: var(--muted); font-size: 14px; line-height: 1.6; }
+  a { color: #a78bfa; }
+  .row { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Milestone<span class="grad">Proof</span></h1>
+  <p class="lede">Grant milestones, judged on-chain. A team submits its acceptance
+  criteria and a public evidence link — GenLayer validators read the evidence,
+  an LLM judges whether the work was actually delivered, and consensus stores
+  the verdict where any funder can read it. No screenshots, no self-reporting.</p>
+
+  <div class="steps">
+    <div class="step"><b>1 · Submit</b><p>Milestone id, title, the criteria agreed with the funder, and one public evidence URL.</p></div>
+    <div class="step"><b>2 · Validators read</b><p>Each validator renders the evidence page and independently judges it against the criteria.</p></div>
+    <div class="step"><b>3 · Consensus verdict</b><p>Delivered, partial, not delivered, or inconclusive — with confidence and a reason, stored on-chain.</p></div>
+  </div>
+
+  <h2>Live verdicts from Studionet</h2>
+  <p class="meta">Contract <code id="contractAddr"></code> ·
+    <a id="explorerLink" target="_blank" rel="noopener">view in explorer</a></p>
+  <div id="verdicts"><p class="meta">Loading on-chain verdicts…</p></div>
+  <button class="secondary" id="refreshBtn">Refresh verdicts</button>
+
+  <h2>Judge your own milestone</h2>
+  <div class="card">
+    <p>Fill this in and MilestoneProof prepares the exact submission command.
+    Signing happens with your own throwaway Studionet key, funded from the
+    Studio faucet — this page never sees your key.</p>
+    <label for="fId">Milestone id</label>
+    <input id="fId" placeholder="my-project-m1" maxlength="64">
+    <label for="fTitle">Title</label>
+    <input id="fTitle" placeholder="Ship the public beta" maxlength="160">
+    <label for="fCriteria">Acceptance criteria</label>
+    <textarea id="fCriteria" placeholder="The evidence page shows a working public beta that anyone can open and use, with the core flow described in the grant."></textarea>
+    <label for="fEvidence">Evidence URL (https)</label>
+    <input id="fEvidence" placeholder="https://example.com/evidence">
+    <button id="buildBtn">Prepare submission command</button>
+    <pre id="commandOut" class="hidden"></pre>
+    <p class="meta">Then run it from the repo root. Validators usually decide
+    within a minute; refresh the verdicts above to see your result.</p>
+  </div>
+
+  <h2>Why GenLayer</h2>
+  <p class="meta">“Was this milestone delivered?” is a subjective judgment over
+  unstructured web evidence — exactly what a normal smart contract cannot
+  decide and a single AI API cannot be trusted with. MilestoneProof uses
+  GenLayer's equivalence principle: validators independently re-read the
+  evidence and re-judge, agreeing only on the same verdict with comparable
+  confidence. The decision is neutral, reproducible, and auditable.</p>
+</main>
+
+<script type="module">
+const CONTRACT = "0xEB03Fc2997175d35DbC5BEb70948ec4007CDe87D";
+document.getElementById("contractAddr").textContent = CONTRACT;
+document.getElementById("explorerLink").href =
+  "https://explorer-studio.genlayer.com/address/" + CONTRACT;
+
+const verdictsEl = document.getElementById("verdicts");
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+async function loadVerdicts() {
+  verdictsEl.innerHTML = '<p class="meta">Loading on-chain verdicts…</p>';
+  try {
+    const { createClient } = await import("https://esm.sh/genlayer-js@2.2.0");
+    const { studionet } = await import("https://esm.sh/genlayer-js@2.2.0/chains");
+    const client = createClient({ chain: studionet });
+    const ids = await client.readContract({
+      address: CONTRACT, functionName: "get_ids", args: [],
+    });
+    if (!ids.length) {
+      verdictsEl.innerHTML = '<p class="meta">No milestones judged yet.</p>';
+      return;
+    }
+    const cards = [];
+    for (const id of ids) {
+      const raw = await client.readContract({
+        address: CONTRACT, functionName: "get_milestone", args: [id],
+      });
+      const r = JSON.parse(raw);
+      cards.push(`<div class="card" style="margin-bottom:14px">
+        <div class="row"><span class="verdict ${esc(r.verdict)}">${esc(r.verdict.replace("_", " "))}</span>
+        <span class="meta">confidence ${esc(r.confidence)}/100</span></div>
+        <h3 style="margin:12px 0 4px">${esc(r.title)}</h3>
+        <p>${esc(r.reason)}</p>
+        <p class="meta">Criteria: ${esc(r.criteria)}<br>
+        Evidence: <a href="${esc(r.evidence_url)}" target="_blank" rel="noopener">${esc(r.evidence_url)}</a><br>
+        Milestone id: <code>${esc(r.id)}</code></p></div>`);
+    }
+    verdictsEl.innerHTML = cards.join("");
+  } catch (err) {
+    verdictsEl.innerHTML =
+      '<p class="meta">Could not load verdicts right now. The contract is live at ' +
+      '<code>' + CONTRACT + '</code> — try refreshing.</p>';
+  }
+}
+
+document.getElementById("refreshBtn").addEventListener("click", loadVerdicts);
+loadVerdicts();
+
+const shellQuote = s => "'" + String(s).replace(/'/g, "'\\''") + "'";
+document.getElementById("buildBtn").addEventListener("click", () => {
+  const id = document.getElementById("fId").value.trim();
+  const title = document.getElementById("fTitle").value.trim();
+  const criteria = document.getElementById("fCriteria").value.trim();
+  const evidence = document.getElementById("fEvidence").value.trim();
+  const out = document.getElementById("commandOut");
+  if (!id || !title || criteria.length < 20 || !evidence.startsWith("https://")) {
+    out.textContent = "Please complete every field: criteria need at least 20 characters and evidence must be an https URL.";
+  } else {
+    out.textContent =
+      "PRIVATE_KEY=0x... CONTRACT=" + CONTRACT + " node submit.mjs " +
+      [id, title, criteria, evidence].map(shellQuote).join(" ");
+  }
+  out.classList.remove("hidden");
+});
+</script>
+</body>
+</html>
